@@ -60,3 +60,8 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+.DS_Store
+
+# Sandbox tooling config (contains local environment details) — not part of the app
+sbxenv.yaml
