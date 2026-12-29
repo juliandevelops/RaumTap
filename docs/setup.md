@@ -34,7 +34,8 @@ xcodebuild -project RaumTap/RaumTap.xcodeproj \
            build
 
 # The app appears as a menu bar extra (LSUIElement — no Dock icon).
-# Look for the waveform icon in the menu bar.
+# Look for the RaumTap resonance icon in the menu bar.
+# Open Settings from the menu bar or with Cmd+,.
 ```
 
 ### Running from Xcode (Cmd+R) vs. the built app
@@ -133,26 +134,27 @@ Core Audio Process Taps require access to cross-process audio data. The App Sand
 
 ## Permissions
 
-macOS gates Core Audio Process Taps behind the **Screen & System Audio
-Recording** permission (TCC, service `ScreenCapture`). Three things matter
-for development:
+macOS gates Core Audio Process Taps behind **Screen & System Audio
+Recording**. System Audio Recording (`AudioCapture` on macOS versions with a
+separate service) is distinct from Screen Recording (`ScreenCapture`). Three
+things matter for development:
 
-1. **The app triggers the dialog itself.** `AudioHardwareCreateProcessTap`
-   does not reliably show the TCC prompt, so on every Start the app checks
-   `CGPreflightScreenCaptureAccess()` and, when access is missing, calls
-   `CGRequestScreenCaptureAccess()` — that is what makes the system dialog
-   appear (its text comes from `NSAudioCaptureUsageDescription`). Note: the
-   dialog is only shown the *first* time; if it was denied before, it will
-   not reappear and the permission must be granted manually.
+1. **The prompt belongs to capture start.** Apple documents that the system
+   prompts the first time an app starts recording from an aggregate device
+   containing a tap. RaumTap validates `NSAudioCaptureUsageDescription` and
+   then starts the aggregate device with `AudioDeviceStart`; it does not call
+   `CGPreflightScreenCaptureAccess()` or `CGRequestScreenCaptureAccess()`.
+   There is no public API to query or request this specific audio permission.
+   A denied tap can deliver silence, so the **Tap signal** diagnostic matters.
 2. **TCC identifies apps by code signature and bundle path.** An app launched
-   via Cmd+R from Xcode's DerivedData gets no stable entry in System Settings
-   and the prompt may be attributed to Xcode. Run the built app from a stable
-   path instead (see below). Also: the build must have a **stable signature**
-   (real development team, see "Code Signing") — ad-hoc builds get a new TCC
-   identity on every rebuild, so manually granted permissions do not carry over.
-3. **macOS caches the TCC status per running process.** After granting the
-   permission (dialog or System Settings), **quit and relaunch RaumTap** before
-   pressing Start again — otherwise the app still reports the old status.
+   via Cmd+R from Xcode's DerivedData can get a different identity from the
+   installed app. Run the built app from a stable path and use a **stable
+   signature** (real development team, see "Code Signing"). Ad-hoc rebuilds
+   can invalidate a previous grant even when the bundle ID is unchanged.
+3. **Check the specific audio entry.** If the prompt repeats or audio remains
+   silent, verify the **System Audio Recording** entry for the exact signed
+   build, not only the Screen Recording toggle. Quit and relaunch after a
+   permission change if macOS has cached the old status.
 
 ### Recommended workflow for permission testing
 
@@ -161,36 +163,42 @@ for development:
 scripts/run-built-app.sh
 ```
 
-Then press **Start** in the RaumTap menu — the TCC dialog should appear.
-Grant it. If the dialog does not appear (e.g. previously denied), grant
-manually: **System Settings** → **Privacy & Security** →
-**Screen & System Audio Recording** → toggle **RaumTap** (or add it with "+").
-Then **quit RaumTap and relaunch it** and press Start again.
+Then press **Start** in the RaumTap menu. If macOS requires consent, its
+System Audio Recording prompt appears when capture starts. If no prompt appears
+but the Tap signal remains absent, check **System Settings** → **Privacy &
+Security** → **Screen & System Audio Recording** for the specific System Audio
+Recording entry and confirm that you are running the same signed app build.
 
-The permission strings live in the real **`RaumTap/Info.plist`** (wired via
-`INFOPLIST_FILE`; the `INFOPLIST_KEY_*` build settings remain as fallback).
-Without a usage description in the built app, macOS denies the tap **without
-showing any dialog**. Both keys are declared, because the ScreenCapture TCC
-service and system-audio capture read different keys:
+The required usage string lives in **`RaumTap/Info.plist`** (wired via
+`INFOPLIST_FILE`; the `INFOPLIST_KEY_*` build setting remains as fallback):
 
-- `NSAudioCaptureUsageDescription` — process taps / system audio capture
-- `NSScreenCaptureUsageDescription` — screen recording permission
+- `NSAudioCaptureUsageDescription` — required for process taps / system audio capture
+
+`NSScreenCaptureUsageDescription` is not a substitute for this key and is not
+used by RaumTap's process-tap implementation.
 
 > "RaumTap captures the audio output of selected apps to re-play it through macOS Spatial Audio (e.g. with AirPods). Audio data remains local in memory only and is never recorded, transmitted, or stored."
 
 ### Resetting a stale permission entry
 
-If the toggle is missing or the dialog never appears, reset TCC for the
-current user and relaunch the built app:
+First verify the app's signature and path; resetting TCC does not fix a build
+that receives a new identity on every rebuild. Only reset the entry
+intentionally, then relaunch the same signed build. On macOS versions with a
+separate System Audio Recording service:
 
 ```bash
-tccutil reset ScreenCapture
+tccutil reset AudioCapture com.juliandevelops.RaumTap
 scripts/run-built-app.sh
 ```
 
-Note: the app must be signed with a real development team (see "Code
-Signing" above); ad-hoc builds ("Sign to Run Locally") do not get a stable
-TCC entry.
+Older macOS versions may use `ScreenCapture` instead:
+
+```bash
+tccutil reset ScreenCapture com.juliandevelops.RaumTap
+```
+
+The app must be signed with a real development team (see "Code Signing"
+above); ad-hoc builds ("Sign to Run Locally") do not get a stable TCC entry.
 
 ### Debugging TCC decisions
 
@@ -200,12 +208,13 @@ Watch TCC log while pressing Start:
 log stream --predicate 'subsystem == "com.apple.TCC"' --info
 ```
 
-A denied tap shows up there as a `ScreenCapture` decision for your app's
-code signature. Also verify the usage descriptions landed in the built app
-(this is what `scripts/run-built-app.sh` checks, too):
+Depending on the macOS version, a denied tap appears as an `AudioCapture` or
+`ScreenCapture` decision for your app's code signature. Also verify that the
+required usage description landed in the built app (this is what
+`scripts/run-built-app.sh` checks, too):
 
 ```bash
-plutil -p ~/Applications/RaumTap.app/Contents/Info.plist | grep -E "NSAudioCapture|NSScreenCapture"
+plutil -p ~/Applications/RaumTap.app/Contents/Info.plist | grep "NSAudioCaptureUsageDescription"
 ```
 
 ## Project Configuration

@@ -14,10 +14,35 @@ final class SettingsStore: @unchecked Sendable {
         static let enabledAppBundleIDs = "enabledAppBundleIDs"
         static let automaticRelay = "automaticRelay"
         static let launchAtLogin = "launchAtLogin"
+        static let diagnosticsEnabled = "diagnosticsEnabled"
+        static let allowlistDefaultsVersion = "allowlistDefaultsVersion"
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        migrateAllowlistDefaultsIfNeeded()
+    }
+
+    /// Distinguishes a new installation from a v0.1 store that predates the
+    /// curated defaults. Existing explicit allowlists always win.
+    private func migrateAllowlistDefaultsIfNeeded() {
+        guard defaults.object(forKey: Keys.allowlistDefaultsVersion) == nil else { return }
+
+        let legacyKeys = [
+            Keys.selectedBundleID,
+            Keys.selectedAppName,
+            Keys.selectedOutputDeviceUID,
+            Keys.followFrontmostApp,
+            Keys.automaticRelay,
+            Keys.launchAtLogin,
+        ]
+        let hasLegacySettings = legacyKeys.contains {
+            defaults.object(forKey: $0) != nil
+        }
+        if hasLegacySettings && defaults.object(forKey: Keys.enabledAppBundleIDs) == nil {
+            defaults.set(["com.spotify.client"], forKey: Keys.enabledAppBundleIDs)
+        }
+        defaults.set(1, forKey: Keys.allowlistDefaultsVersion)
     }
 
     // MARK: - App Selection (FR-02)
@@ -55,11 +80,14 @@ final class SettingsStore: @unchecked Sendable {
     // MARK: - Automatic Relay Allowlist
 
     /// Base bundle IDs of apps that are relayed automatically when they play.
-    /// Defaults to Spotify only — call apps etc. are never intercepted unless
-    /// explicitly added here. Matching is by bundle ID, not PID (PIDs change
-    /// on every launch; bundle IDs are stable).
+    /// New installations use the curated catalog defaults. An existing stored
+    /// allowlist is preserved so an update never enables apps behind the user's
+    /// back. Matching is by bundle ID, not PID (PIDs change on every launch).
     var enabledAppBundleIDs: [String] {
-        get { defaults.stringArray(forKey: Keys.enabledAppBundleIDs) ?? ["com.spotify.client"] }
+        get {
+            defaults.stringArray(forKey: Keys.enabledAppBundleIDs)
+                ?? AppCatalog.defaultEnabledBundleIDs
+        }
         set { defaults.set(newValue, forKey: Keys.enabledAppBundleIDs) }
     }
 
@@ -80,6 +108,19 @@ final class SettingsStore: @unchecked Sendable {
     var launchAtLogin: Bool {
         get { defaults.bool(forKey: Keys.launchAtLogin) }
         set { defaults.set(newValue, forKey: Keys.launchAtLogin) }
+    }
+
+    // MARK: - Diagnostics
+
+    /// Controls visibility of detailed diagnostics, not relay state or errors.
+    /// The default preserves the diagnostic behavior of the vertical prototype.
+    var diagnosticsEnabled: Bool {
+        get {
+            defaults.object(forKey: Keys.diagnosticsEnabled) == nil
+                ? true
+                : defaults.bool(forKey: Keys.diagnosticsEnabled)
+        }
+        set { defaults.set(newValue, forKey: Keys.diagnosticsEnabled) }
     }
 
     // MARK: - Output Device

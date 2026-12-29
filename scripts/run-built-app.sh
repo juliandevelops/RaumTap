@@ -5,9 +5,9 @@
 # TCC ("Screen & System Audio Recording") identifies apps by code signature
 # and bundle path. An app launched from Xcode's DerivedData gets no stable
 # entry in System Settings > Privacy & Security, and the permission prompt
-# is attributed to Xcode instead of RaumTap. The prompt itself is triggered
-# by the first AudioHardwareCreateProcessTap call (i.e. when pressing Start),
-# not at launch.
+# is attributed to Xcode instead of RaumTap. The system prompt is triggered
+# by the first AudioDeviceStart on an aggregate device containing a tap,
+# not by a Screen Capture preflight call.
 #
 # Running the built .app from a stable path (default: ~/Applications) makes
 # "RaumTap" show up as a toggle in System Settings > Privacy & Security >
@@ -18,8 +18,9 @@
 #   CONFIGURATION=Release scripts/run-built-app.sh    # Release build
 #   DEST_DIR=/Applications scripts/run-built-app.sh   # install elsewhere (may need sudo)
 #
-# Reset a stale/broken permission entry (run once, then relaunch):
-#   tccutil reset ScreenCapture
+# Reset a stale/broken permission entry intentionally (then relaunch):
+#   tccutil reset AudioCapture com.juliandevelops.RaumTap
+# Older macOS versions may use ScreenCapture instead.
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -55,10 +56,10 @@ else
 fi
 
 # Sanity check: the permission usage description must be in the built Info.plist.
-if ! plutil -p "$APP_DST/Contents/Info.plist" | grep -qE "NSAudioCaptureUsageDescription|NSScreenCaptureUsageDescription"; then
-    echo "WARNING: usage description missing from $APP_DST/Contents/Info.plist" >&2
+if ! plutil -p "$APP_DST/Contents/Info.plist" | grep -q "NSAudioCaptureUsageDescription"; then
+    echo "WARNING: NSAudioCaptureUsageDescription missing from $APP_DST/Contents/Info.plist" >&2
 fi
 
 echo "==> Launching $APP_DST"
 open "$APP_DST"
-echo "==> Done. Press Start in the menu bar; the permission dialog should appear."
+echo "==> Done. Press Start in the menu bar; macOS prompts on the first capture start if needed."

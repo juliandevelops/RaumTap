@@ -167,8 +167,11 @@ RaumTap/
     └── RaumTap/
         ├── App/
         │   ├── RaumTapApp.swift        # LSUIElement menu bar app (@main)
-        │   ├── MenuBarViewModel.swift  # Observable view model for the menu
-        │   └── SettingsStore.swift     # App selection persistence
+        │   ├── MenuBarContentView.swift # Compact native menu bar popover
+        │   ├── MenuBarViewModel.swift  # Shared observable state for both scenes
+        │   ├── AppCatalog.swift        # Curated app identities and defaults
+        │   ├── SettingsView.swift      # Native Settings tabs
+        │   └── SettingsStore.swift     # Local settings persistence
         ├── Audio/
         │   ├── AudioTypes.swift         # Process, device, relay state types
         │   ├── AudioHardwareClient.swift # Core Audio property access

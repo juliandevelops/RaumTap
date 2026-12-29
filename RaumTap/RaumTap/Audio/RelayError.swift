@@ -3,8 +3,8 @@ import CoreAudio
 
 /// Error cases for the relay pipeline per spec section 11.
 enum RelayError: Error, Equatable, Sendable, LocalizedError {
+    case missingUsageDescription
     case permissionDenied
-    case permissionRequested
     case processNotFound(pid: pid_t)
     case processNotPlaying(pid: pid_t)
     case unsupportedFormat(String)
@@ -22,16 +22,15 @@ enum RelayError: Error, Equatable, Sendable, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .permissionDenied:
+        case .missingUsageDescription:
             return "NSAudioCaptureUsageDescription is missing from the app bundle. " +
                    "The app was not built correctly — check Info.plist / " +
                    "INFOPLIST_KEY_NSAudioCaptureUsageDescription in the build settings."
-        case .permissionRequested:
-            return "macOS was asked for Screen & System Audio Recording access. " +
-                   "If a dialog appeared, grant it; otherwise enable RaumTap in " +
-                   "System Settings > Privacy & Security > Screen & System Audio Recording. " +
-                   "Then quit and relaunch RaumTap (the permission is cached per running " +
-                   "process) and press Start again."
+        case .permissionDenied:
+            return "System Audio Recording access was denied or is unavailable for this app. " +
+                   "Check System Settings > Privacy & Security > Screen & System Audio Recording " +
+                   "and verify the System Audio Recording entry for RaumTap. If the app was " +
+                   "rebuilt with a different signature or path, grant access again for that build."
         case .processNotFound(let pid):
             return "The selected process (PID \(pid)) was not found."
         case .processNotPlaying(let pid):

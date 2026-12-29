@@ -55,6 +55,15 @@ enum RelayState: Equatable, Sendable {
         }
     }
 
+    /// The error associated with the current state, if any. Non-failed states
+    /// deliberately clear stale errors when a new snapshot is published.
+    var lastErrorDescription: String? {
+        if case .failed(let error) = self {
+            return error.localizedDescription
+        }
+        return nil
+    }
+
     var isActive: Bool {
         if case .running = self { return true }
         return false

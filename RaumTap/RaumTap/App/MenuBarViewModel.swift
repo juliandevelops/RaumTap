@@ -5,11 +5,10 @@ import AppKit
 import CoreAudio
 import ServiceManagement
 
-/// ViewModel for menu bar control and diagnostics (FR-09).
+/// Shared view model for the menu bar extra and the Settings window (FR-09).
 ///
-/// Shows relay status, selected app, output device, buffered milliseconds,
-/// dropped frames, and the last error. Provides start, stop, app selection,
-/// and a hint about the macOS Sound menu.
+/// Owns the single relay coordinator and exposes relay status, selections,
+/// allowlist state, output devices, and diagnostics to both SwiftUI scenes.
 @MainActor
 @Observable
 final class MenuBarViewModel {
@@ -23,11 +22,20 @@ final class MenuBarViewModel {
     var selectedDevice: AudioOutputDevice?
     var isRefreshing = false
 
+    // Observable backing values keep Settings and the menu bar in sync.
+    // SettingsStore remains the persistence layer.
+    private var _followFrontmostApp = false
+    private var _automaticRelay = true
+    private var _diagnosticsEnabled = true
+    private var _launchAtLogin = false
+    private var _enabledAppBundleIDs: [String] = []
+
     /// When enabled, the relay targets the currently frontmost app
     /// automatically (opt-in; manual selection per FR-02 stays the default).
     var followFrontmostApp: Bool {
-        get { settings.followFrontmostApp }
+        get { _followFrontmostApp }
         set {
+            _followFrontmostApp = newValue
             settings.followFrontmostApp = newValue
             if newValue { updateFrontmostTarget() }
         }
@@ -39,13 +47,26 @@ final class MenuBarViewModel {
     /// Master switch for the automatic relay: when on, the relay starts by
     /// itself as soon as an allowlisted app (e.g. Spotify) plays.
     var automaticRelay: Bool {
-        get { settings.automaticRelay }
-        set { settings.automaticRelay = newValue }
+        get { _automaticRelay }
+        set {
+            _automaticRelay = newValue
+            settings.automaticRelay = newValue
+        }
+    }
+
+    /// Shows detailed diagnostics in Settings when enabled. Relay state and
+    /// errors remain available independently of this preference.
+    var diagnosticsEnabled: Bool {
+        get { _diagnosticsEnabled }
+        set {
+            _diagnosticsEnabled = newValue
+            settings.diagnosticsEnabled = newValue
+        }
     }
 
     /// Launch RaumTap at login via SMAppService (macOS 13+).
     var launchAtLogin: Bool {
-        get { settings.launchAtLogin }
+        get { _launchAtLogin }
         set {
             do {
                 if newValue {
@@ -54,9 +75,11 @@ final class MenuBarViewModel {
                     try SMAppService.mainApp.unregister()
                 }
                 settings.launchAtLogin = newValue
+                _launchAtLogin = newValue
             } catch {
                 // Revert the toggle if (un)registration failed.
                 settings.launchAtLogin = !newValue
+                _launchAtLogin = settings.launchAtLogin
             }
         }
     }
@@ -83,6 +106,11 @@ final class MenuBarViewModel {
         self.discovery = discovery ?? ProcessDiscovery()
         self.hardware = hardware ?? .shared
         self.settings = settings ?? SettingsStore()
+        self._followFrontmostApp = self.settings.followFrontmostApp
+        self._automaticRelay = self.settings.automaticRelay
+        self._diagnosticsEnabled = self.settings.diagnosticsEnabled
+        self._launchAtLogin = self.settings.launchAtLogin
+        self._enabledAppBundleIDs = self.settings.enabledAppBundleIDs
 
         // Subscribe to snapshot updates from the coordinator.
         self.coordinator.onSnapshotChange = { [weak self] newSnapshot in
@@ -106,6 +134,7 @@ final class MenuBarViewModel {
         // Sync the login-item toggle with the actual SMAppService status.
         if SMAppService.mainApp.status == .enabled {
             self.settings.launchAtLogin = true
+            self._launchAtLogin = true
         }
 
         // Poll once per second for automatic start/stop of the relay.
@@ -124,18 +153,29 @@ final class MenuBarViewModel {
 
     // MARK: - Actions
 
+    /// Falls back to an explicitly enabled playing app when no manual
+    /// selection exists. This keeps Start usable after the menu selection UI
+    /// moved into the Settings allowlist.
+    private var fallbackProcess: AudioProcessInfo? {
+        availableProcesses.first { $0.isRunningOutput && isAppEnabled($0) }
+    }
+
     /// Starts the relay with the current selection.
     func startRelay() {
+        if selectedProcess == nil {
+            selectedProcess = fallbackProcess
+        }
+
         guard let process = selectedProcess,
               let device = selectedDevice else {
             snapshot = RelaySnapshot(
-                state: .failed(.internalError("Please select an app and output device.")),
+                state: .failed(.internalError("No enabled playing app or output device is available.")),
                 selectedAppName: nil,
                 outputDeviceName: nil,
                 bufferedMilliseconds: 0,
                 droppedFrames: 0,
                 capturedFrames: 0,
-                lastError: "Please select an app and output device.",
+                lastError: "No enabled playing app or output device is available.",
                 tapHasSignal: false,
                 enqueuedBuffers: 0,
                 playheadSeconds: 0,
@@ -200,9 +240,10 @@ final class MenuBarViewModel {
         selectedProcess = process
     }
 
-    /// Selects an output device.
+    /// Selects and persists an output device.
     func selectDevice(_ device: AudioOutputDevice) {
         selectedDevice = device
+        settings.selectedOutputDeviceUID = device.uid
     }
 
     // MARK: - Follow Frontmost App
@@ -264,30 +305,68 @@ final class MenuBarViewModel {
     /// bundle ID, so helpers are covered too).
     func isAppEnabled(_ process: AudioProcessInfo) -> Bool {
         guard let bundleID = process.bundleID else { return false }
-        return settings.enabledAppBundleIDs.contains(discovery.baseBundleID(for: bundleID))
+        return isAppEnabled(bundleID: bundleID)
+    }
+
+    /// Allows Settings to toggle curated apps that are not currently running.
+    func isAppEnabled(bundleID: String) -> Bool {
+        let base = discovery.baseBundleID(for: bundleID)
+        return _enabledAppBundleIDs.contains(base)
     }
 
     /// Adds/removes the app from the auto-relay allowlist (stores base bundle ID).
     func setAppEnabled(_ process: AudioProcessInfo, _ enabled: Bool) {
         guard let bundleID = process.bundleID else { return }
+        setAppEnabled(bundleID: bundleID, enabled)
+    }
+
+    /// Adds/removes a curated or running app by its stable bundle ID.
+    func setAppEnabled(bundleID: String, _ enabled: Bool) {
         let base = discovery.baseBundleID(for: bundleID)
-        var list = settings.enabledAppBundleIDs
+        var list = _enabledAppBundleIDs
         if enabled {
             if !list.contains(base) { list.append(base) }
         } else {
             list.removeAll { $0 == base }
         }
+        _enabledAppBundleIDs = list
         settings.enabledAppBundleIDs = list
     }
 
-    /// Periodic check (1 s): auto-start the relay when an allowlisted app
-    /// starts playing; stop it when the source process disappears (app quit).
-    /// Skipped while follow-frontmost mode is on (that mode retargets itself).
-    private func autoTick() {
-        guard automaticRelay, !followFrontmostApp else { return }
+    func isAppRunning(bundleID: String) -> Bool {
+        !matchingProcesses(bundleID: bundleID).isEmpty
+    }
 
+    func isAppPlaying(bundleID: String) -> Bool {
+        matchingProcesses(bundleID: bundleID).contains { $0.isRunningOutput }
+    }
+
+    /// Running audio processes that are not already represented by the catalog.
+    var uncataloguedProcesses: [AudioProcessInfo] {
+        let catalogIDs = Set(AppCatalog.entries.map { $0.bundleID })
+        return availableProcesses.filter { process in
+            guard let bundleID = process.bundleID else { return false }
+            return !catalogIDs.contains(discovery.baseBundleID(for: bundleID))
+        }
+    }
+
+    private func matchingProcesses(bundleID: String) -> [AudioProcessInfo] {
+        let base = discovery.baseBundleID(for: bundleID)
+        return availableProcesses.filter { process in
+            guard let processBundleID = process.bundleID else { return false }
+            return discovery.baseBundleID(for: processBundleID) == base
+        }
+    }
+
+    /// Periodic check (1 s): refresh process visibility for Settings and
+    /// auto-start the relay when an allowlisted app starts playing. Stop when
+    /// the source process disappears (app quit). Follow-frontmost mode handles
+    /// retargeting itself.
+    private func autoTick() {
         let processes = discovery.discoverProcesses()
         availableProcesses = processes
+
+        guard automaticRelay, !followFrontmostApp else { return }
 
         let enabledPlaying = processes.filter { process in
             process.isRunningOutput && isAppEnabled(process)
@@ -377,10 +456,25 @@ final class MenuBarViewModel {
     }
 
     var canStart: Bool {
-        selectedProcess != nil && selectedDevice != nil && !snapshot.state.isActive
+        (selectedProcess != nil || fallbackProcess != nil) && selectedDevice != nil &&
+            !snapshot.state.isActive && !isTransitioning
     }
 
     var canStop: Bool {
-        snapshot.state.isActive
+        switch snapshot.state {
+        case .starting, .running:
+            return true
+        case .idle, .stopping, .failed:
+            return false
+        }
+    }
+
+    private var isTransitioning: Bool {
+        switch snapshot.state {
+        case .starting, .stopping:
+            return true
+        case .idle, .running, .failed:
+            return false
+        }
     }
 }

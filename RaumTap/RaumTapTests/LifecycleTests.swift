@@ -38,9 +38,21 @@ struct LifecycleTests {
         )
     }
 
+    @Test func lastErrorDescriptionOnlyExistsForFailedState() {
+        #expect(RelayState.idle.lastErrorDescription == nil)
+        #expect(RelayState.starting.lastErrorDescription == nil)
+        #expect(RelayState.running.lastErrorDescription == nil)
+        #expect(RelayState.stopping.lastErrorDescription == nil)
+        #expect(
+            RelayState.failed(.permissionDenied).lastErrorDescription ==
+                RelayError.permissionDenied.localizedDescription
+        )
+    }
+
     // MARK: - RelayError
 
     @Test func relayErrorHasEnglishDescriptions() {
+        #expect(RelayError.missingUsageDescription.errorDescription?.contains("NSAudioCaptureUsageDescription") == true)
         #expect(RelayError.permissionDenied.errorDescription?.contains("denied") == true)
         #expect(RelayError.noOutputDevice.errorDescription?.contains("output device") == true)
         #expect(RelayError.routeChanged.errorDescription?.contains("changed") == true)
@@ -285,15 +297,16 @@ struct LifecycleTests {
         #expect(store.followFrontmostApp == true)
     }
 
-    @Test func settingsStoreDefaultsToSpotifyAllowlistAndAutoRelay() {
+    @Test func settingsStoreDefaultsToCuratedAllowlistAndAutoRelay() {
         let suite = "com.juliandevelops.RaumTapTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let store = SettingsStore(defaults: defaults)
-        #expect(store.enabledAppBundleIDs == ["com.spotify.client"])
+        #expect(store.enabledAppBundleIDs == AppCatalog.defaultEnabledBundleIDs)
         #expect(store.automaticRelay == true)
         #expect(store.launchAtLogin == false)
+        #expect(store.diagnosticsEnabled == true)
 
         store.automaticRelay = false
         #expect(store.automaticRelay == false)
@@ -303,6 +316,42 @@ struct LifecycleTests {
 
         store.launchAtLogin = true
         #expect(store.launchAtLogin == true)
+
+        store.diagnosticsEnabled = false
+        #expect(store.diagnosticsEnabled == false)
+    }
+
+    @Test func curatedDefaultsIncludeRequestedApps() {
+        #expect(AppCatalog.defaultEnabledBundleIDs == [
+            "com.spotify.client",
+            "com.amazon.aiv.AIVApp",
+            "com.apple.Safari",
+            "com.google.Chrome",
+            "org.mozilla.firefox",
+            "com.brave.Browser",
+        ])
+    }
+
+    @Test func settingsStorePreservesExistingAllowlist() {
+        let suite = "com.juliandevelops.RaumTapTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = SettingsStore(defaults: defaults)
+        store.enabledAppBundleIDs = ["com.spotify.client"]
+
+        let reloaded = SettingsStore(defaults: defaults)
+        #expect(reloaded.enabledAppBundleIDs == ["com.spotify.client"])
+    }
+
+    @Test func legacyStoreKeepsSpotifyDefaultDuringMigration() {
+        let suite = "com.juliandevelops.RaumTapTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set("com.spotify.client", forKey: "selectedAppBundleID")
+        let store = SettingsStore(defaults: defaults)
+        #expect(store.enabledAppBundleIDs == ["com.spotify.client"])
     }
 
     // MARK: - State Machine (spec §12: "Zustandsmaschine: jeder Start- und Stoppfehler an jeder Stelle")
@@ -452,6 +501,21 @@ struct LifecycleTests {
         // 'perm' = generic permission denied
         let genericPerm = controller.mapTapCreationError(0x7065726D)
         #expect(genericPerm == .permissionDenied)
+    }
+
+    @Test func captureStartErrorsUseTheCorrectErrorCategory() {
+        let controller = TapController()
+        #expect(
+            controller.mapCaptureStartError(OSStatus(kAudioDevicePermissionsError)) ==
+                .permissionDenied
+        )
+
+        let startError = controller.mapCaptureStartError(OSStatus(kAudioHardwareBadDeviceError))
+        if case .ioProcFailed(let status) = startError {
+            #expect(status == OSStatus(kAudioHardwareBadDeviceError))
+        } else {
+            Issue.record("Expected .ioProcFailed, got \(startError)")
+        }
     }
 
     /// Non-permission errors must still map to `.tapCreationFailed`

@@ -1,6 +1,5 @@
 import Foundation
 import CoreAudio
-import CoreGraphics
 import CoreMedia
 import AVFoundation
 
@@ -203,8 +202,10 @@ final class RelayCoordinator: @unchecked Sendable {
         }
 
         do {
-            // Step 1: Check permission.
-            try checkPermission()
+            // Step 1: Validate the required usage description. macOS presents
+            // the System Audio Recording prompt when capture starts on the
+            // aggregate device; there is no public preflight API for it.
+            try validateCaptureUsageDescription()
 
             // Step 2: Pre-start is allowed: if the source app is not playing
             // yet, the tap is still created and audio flows once playback
@@ -272,7 +273,7 @@ final class RelayCoordinator: @unchecked Sendable {
             // Step 9: Start capture.
             let startStatus = capture_bridge_start(bridge)
             guard startStatus == noErr else {
-                performStop(reason: .ioProcFailed(startStatus))
+                performStop(reason: tapController.mapCaptureStartError(startStatus))
                 return
             }
 
@@ -598,20 +599,12 @@ final class RelayCoordinator: @unchecked Sendable {
         _state = newState
         stateLock.unlock()
 
-        updateSnapshot(
-            process: process,
-            device: device,
-            error: {
-                if case .failed(let error) = newState { return error }
-                return nil
-            }()
-        )
+        updateSnapshot(process: process, device: device)
     }
 
     private func updateSnapshot(
         process: AudioProcessInfo? = nil,
-        device: AudioOutputDevice? = nil,
-        error: RelayError? = nil
+        device: AudioOutputDevice? = nil
     ) {
         var bufferedMS: Double = 0
         var dropped: UInt64 = 0
@@ -654,7 +647,7 @@ final class RelayCoordinator: @unchecked Sendable {
             bufferedMilliseconds: bufferedMS,
             droppedFrames: dropped,
             capturedFrames: captured,
-            lastError: error?.localizedDescription ?? _snapshot.lastError,
+            lastError: state.lastErrorDescription,
             tapHasSignal: tapHasSignal,
             enqueuedBuffers: enqueued,
             playheadSeconds: playheadSeconds,
@@ -671,35 +664,15 @@ final class RelayCoordinator: @unchecked Sendable {
         onSnapshotChange?(newSnapshot)
     }
 
-    // MARK: - Permission (step 1)
+    // MARK: - Capture configuration (step 1)
 
-    /// Checks the TCC "Screen & System Audio Recording" permission that
-    /// Core Audio Process Taps require.
-    ///
-    /// `AudioHardwareCreateProcessTap` does NOT reliably trigger the TCC
-    /// dialog by itself — so we query TCC explicitly with
-    /// `CGPreflightScreenCaptureAccess` and, when access is missing, call
-    /// `CGRequestScreenCaptureAccess` to make macOS show the dialog.
-    ///
-    /// Note: `CGRequestScreenCaptureAccess` only shows the dialog the first
-    /// time; if the user denied it before, the dialog will not reappear and
-    /// the permission must be granted manually in System Settings. Also,
-    /// macOS caches the TCC status per running process — after granting,
-    /// the app must be quit and relaunched.
-    private func checkPermission() throws {
-        // The usage description must be in the built Info.plist; without it
-        // macOS never shows a dialog and denies the tap outright.
-        // (Declared both in Info.plist and via INFOPLIST_KEY_*; accept either.)
-        let hasUsageDescription =
-            Bundle.main.object(forInfoDictionaryKey: "NSAudioCaptureUsageDescription") != nil ||
-            Bundle.main.object(forInfoDictionaryKey: "NSScreenCaptureUsageDescription") != nil
-        guard hasUsageDescription else {
-            throw RelayError.permissionDenied
-        }
-
-        if !CGPreflightScreenCaptureAccess() {
-            CGRequestScreenCaptureAccess()
-            throw RelayError.permissionRequested
+    /// Validates the usage description required by Apple for Core Audio taps.
+    /// System Audio Recording has no public preflight/request API. macOS
+    /// presents its prompt when recording starts on an aggregate device that
+    /// contains a tap, so this must not be replaced with Screen Capture APIs.
+    private func validateCaptureUsageDescription() throws {
+        guard Bundle.main.object(forInfoDictionaryKey: "NSAudioCaptureUsageDescription") != nil else {
+            throw RelayError.missingUsageDescription
         }
     }
 

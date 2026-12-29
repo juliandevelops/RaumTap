@@ -14,7 +14,7 @@
     { "kind": "folder", "path": "RaumTap", "target-membership": [ "RaumTap" ] },
     { "kind": "folder", "path": "RaumTapTests", "target-membership": [ "RaumTapTests" ] },
     { "kind": "folder", "path": "RaumTapUITests", "target-membership": [ "RaumTapUITests" ] },
-    { "kind": "file-reference", "path": "Info.plist", "type": "text.plist", "id": "84161DF030DD2621006F8932" },
+    { "path": "Info.plist", "type": "text.plist" },
     {
       "kind": "group",
       "name": "Products",
@@ -46,11 +46,11 @@
         "ENABLE_HARDENED_RUNTIME": "YES",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
-        "INFOPLIST_FILE": "Info.plist",
         "HEADER_SEARCH_PATHS": [
           "$(inherited)",
           "$(SRCROOT)/RaumTap/Audio",
         ],
+        "INFOPLIST_FILE": "Info.plist",
         "INFOPLIST_KEY_LSUIElement": "YES",
         "INFOPLIST_KEY_NSAudioCaptureUsageDescription": "RaumTap captures the audio output of selected apps to re-play it through macOS Spatial Audio (e.g. with AirPods). Audio data remains local in memory only and is never recorded, transmitted, or stored.",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",

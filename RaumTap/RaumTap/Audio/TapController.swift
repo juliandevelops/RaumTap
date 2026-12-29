@@ -75,6 +75,21 @@ final class TapController: @unchecked Sendable {
     ///
     /// Internal (not private) so it can be unit-tested.
     func mapTapCreationError(_ status: OSStatus) -> RelayError {
+        if isPermissionError(status) {
+            return .permissionDenied
+        }
+        return .tapCreationFailed(status)
+    }
+
+    /// Maps errors returned when recording starts on the aggregate device.
+    func mapCaptureStartError(_ status: OSStatus) -> RelayError {
+        if isPermissionError(status) {
+            return .permissionDenied
+        }
+        return .ioProcFailed(status)
+    }
+
+    private func isPermissionError(_ status: OSStatus) -> Bool {
         // kAudioDevicePermissionsError = '!hog'
         // kAudioHardwareIllegalOperationError = 'nope' (also returned when TCC denies)
         // 'perm' = generic permission denied
@@ -83,10 +98,7 @@ final class TapController: @unchecked Sendable {
             OSStatus(kAudioHardwareIllegalOperationError),
             0x7065726D, // 'perm'
         ]
-        if permissionErrors.contains(status) {
-            return .permissionDenied
-        }
-        return .tapCreationFailed(status)
+        return permissionErrors.contains(status)
     }
 
     /// Validates the tap format per FR-04.

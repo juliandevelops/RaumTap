@@ -6,7 +6,5 @@
 	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>RaumTap captures the audio output of selected apps to re-play it through macOS Spatial Audio (e.g. with AirPods). Audio data remains local in memory only and is never recorded, transmitted, or stored.</string>
-	<key>NSScreenCaptureUsageDescription</key>
-	<string>RaumTap captures the audio output of selected apps to re-play it through macOS Spatial Audio (e.g. with AirPods). Audio data remains local in memory only and is never recorded, transmitted, or stored.</string>
 </dict>
 </plist>

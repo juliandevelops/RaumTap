@@ -129,7 +129,7 @@ sequenceDiagram
 | Core Audio IOProc thread | Runs `rt_capture_io_proc` in `CaptureBridge.c`. Reads input, converts to Float32, writes to ring buffer. | **Yes** — no allocation, no locks, no Swift/ObjC runtime |
 | `controlQueue` (serial) | Owns all pipeline components. Executes start/stop state transitions. | No — may allocate, may call Swift runtime |
 | `pumpQueue` (serial, in `SpatialRenderer`) | Runs `requestMediaDataWhenReady` callback. Reads from ring buffer, creates CMSampleBuffers, enqueues to renderer. | No — allocates CMSampleBuffers |
-| Main thread / `@MainActor` | SwiftUI menu bar updates via `MenuBarViewModel`. | No |
+| Main thread / `@MainActor` | SwiftUI menu bar and Settings updates via the shared `MenuBarViewModel`. | No |
 
 ### Real-Time Safety Rules (NFR-01)
 
@@ -147,7 +147,9 @@ The ring buffer uses `atomic_uint_fast64_t` cursors with Acquire/Release semanti
 ```mermaid
 flowchart TB
     subgraph AppLayer["App Layer (SwiftUI)"]
-        APP["RaumTapApp<br/>LSUIElement MenuBarExtra"]
+        APP["RaumTapApp<br/>LSUIElement MenuBarExtra + Settings"]
+        MENU["MenuBarContentView<br/>Compact status and controls"]
+        SETTINGS["SettingsView<br/>Native Settings tabs"]
         VM["MenuBarViewModel<br/>@Observable @MainActor"]
         SS["SettingsStore<br/>UserDefaults"]
     end
@@ -172,7 +174,10 @@ flowchart TB
         SA["Spatial Audio<br/>Off / Fixed / Head Tracked"]
     end
 
-    APP --> VM
+    APP --> MENU
+    APP --> SETTINGS
+    MENU --> VM
+    SETTINGS --> VM
     VM --> RC
     VM --> SS
     VM --> PD
