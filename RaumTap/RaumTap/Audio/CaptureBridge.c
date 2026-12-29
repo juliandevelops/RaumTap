@@ -423,3 +423,13 @@ void capture_bridge_reset(CaptureBridge *bridge) {
     }
     rt_ring_reset(bridge->ring);
 }
+
+void capture_bridge_reset_counters(CaptureBridge *bridge) {
+    if (bridge == NULL) {
+        return;
+    }
+    atomic_store_explicit(&bridge->callback_count, 0, memory_order_relaxed);
+    atomic_store_explicit(&bridge->captured_frames, 0, memory_order_relaxed);
+    atomic_store_explicit(&bridge->dropped_frames, 0, memory_order_relaxed);
+    atomic_store_explicit(&bridge->format_error_count, 0, memory_order_relaxed);
+}

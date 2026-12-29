@@ -394,6 +394,12 @@ final class MenuBarViewModel {
 
     // MARK: - Diagnostics Export
 
+    /// Resets the diagnostic counters to zero (display only; the running
+    /// pipeline is not affected).
+    func resetDiagnostics() {
+        coordinator.resetDiagnostics()
+    }
+
     /// Copies a formatted, plain-text snapshot of the current diagnostics
     /// to the pasteboard (for bug reports).
     func copyDiagnostics() {

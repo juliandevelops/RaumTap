@@ -277,6 +277,14 @@ final class SpatialRenderer: @unchecked Sendable {
 
     // MARK: - Diagnostics
 
+    /// Resets the enqueued-buffer counter to zero. Clock and timeline
+    /// state are not touched; safe to call while the pump is running.
+    func resetDiagnostics() {
+        diagLock.lock()
+        _enqueuedCount = 0
+        diagLock.unlock()
+    }
+
     /// The current playback position of the synchronizer.
     var playheadTime: CMTime {
         synchronizer.currentTime()

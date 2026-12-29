@@ -251,11 +251,13 @@ struct DiagnosticsSettingsView: View {
                     )
                     DiagnosticsRow(
                         label: "Captured",
-                        value: "\(viewModel.snapshot.capturedFrames) frames"
+                        value: "\(CompactCountFormatter.string(for: viewModel.snapshot.capturedFrames)) frames",
+                        exactValue: "\(viewModel.snapshot.capturedFrames) frames"
                     )
                     DiagnosticsRow(
                         label: "Enqueued",
-                        value: "\(viewModel.snapshot.enqueuedBuffers) buffers"
+                        value: "\(CompactCountFormatter.string(for: viewModel.snapshot.enqueuedBuffers)) buffers",
+                        exactValue: "\(viewModel.snapshot.enqueuedBuffers) buffers"
                     )
                     DiagnosticsRow(
                         label: "Playhead",
@@ -268,15 +270,19 @@ struct DiagnosticsSettingsView: View {
                     )
                     DiagnosticsRow(
                         label: "Dropped",
-                        value: "\(viewModel.snapshot.droppedFrames) frames",
-                        warning: viewModel.snapshot.droppedFrames > 0
+                        value: "\(CompactCountFormatter.string(for: viewModel.snapshot.droppedFrames)) frames",
+                        warning: viewModel.snapshot.droppedFrames > 0,
+                        exactValue: "\(viewModel.snapshot.droppedFrames) frames"
                     )
                 } header: {
                     Text("Relay diagnostics")
                 }
 
                 Section {
-                    Button("Copy diagnostics", action: { viewModel.copyDiagnostics() })
+                    HStack {
+                        Button("Copy diagnostics", action: { viewModel.copyDiagnostics() })
+                        Button("Reset counters", action: { viewModel.resetDiagnostics() })
+                    }
                 }
             }
 
@@ -298,11 +304,20 @@ private struct DiagnosticsRow: View {
     let label: String
     let value: String
     let warning: Bool
+    /// Exact value shown as a hover tooltip when the display value is
+    /// compacted (e.g. "10.6k" -> "10568 frames").
+    let exactValue: String?
 
-    init(label: String, value: String, warning: Bool = false) {
+    init(
+        label: String,
+        value: String,
+        warning: Bool = false,
+        exactValue: String? = nil
+    ) {
         self.label = label
         self.value = value
         self.warning = warning
+        self.exactValue = exactValue
     }
 
     var body: some View {
@@ -310,10 +325,20 @@ private struct DiagnosticsRow: View {
             Text(label)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text(value)
-                .foregroundStyle(warning ? .orange : .primary)
-                .monospacedDigit()
+            valueText
         }
         .font(.caption)
+    }
+
+    @ViewBuilder
+    private var valueText: some View {
+        let text = Text(value)
+            .foregroundStyle(warning ? .orange : .primary)
+            .monospacedDigit()
+        if let exactValue {
+            text.help(exactValue)
+        } else {
+            text
+        }
     }
 }

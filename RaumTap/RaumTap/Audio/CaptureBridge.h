@@ -76,6 +76,14 @@ uint32_t capture_bridge_read(
 /* Resets the ring buffer. Only call when the IOProc is stopped. */
 void capture_bridge_reset(CaptureBridge *bridge);
 
+/*
+ * Resets the diagnostic counters (callbacks, captured/dropped frames,
+ * format errors) to zero. Safe while the IOProc is running: each counter
+ * is an independent atomic, and ring buffer cursors as well as the
+ * signal/peak state are deliberately left untouched (NFR-01).
+ */
+void capture_bridge_reset_counters(CaptureBridge *bridge);
+
 #ifdef __cplusplus
 }
 #endif

@@ -183,6 +183,21 @@ final class RelayCoordinator: @unchecked Sendable {
         }
     }
 
+    /// Resets the diagnostic counters (captured/dropped frames, enqueued
+    /// buffers) to zero. The running pipeline, ring buffer cursors, and
+    /// timeline are not affected — display state only.
+    func resetDiagnostics() {
+        controlQueue.async { [weak self] in
+            guard let self else { return }
+            let (bridge, _) = pipelineComponents()
+            if let bridge {
+                capture_bridge_reset_counters(bridge)
+            }
+            spatialRenderer?.resetDiagnostics()
+            updateSnapshot()
+        }
+    }
+
     // MARK: - Start (internal, on controlQueue)
 
     private func performStart(
